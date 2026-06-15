@@ -1,0 +1,45 @@
+{
+  "rules": {
+    "devices": {
+      "$deviceId": {
+        ".read": true,
+        ".write": true,
+        "sensor": {
+          ".validate": "newData.hasChildren(['temperature', 'humidity'])",
+          "temperature": { ".validate": "newData.isNumber()" },
+          "humidity": { ".validate": "newData.isNumber()" }
+        },
+        "relay": {
+          "relay1": { ".validate": "newData.isBoolean()" },
+          "relay2": { ".validate": "newData.isBoolean()" },
+          "relay3": { ".validate": "newData.isBoolean()" },
+          "relay4": { ".validate": "newData.isBoolean()" }
+        },
+        "mode": {
+          "name": { ".validate": "newData.isString() && (newData.val() === 'NORMAL' || newData.val() === 'KIRI_KANAN' || newData.val() === 'STROBO')" },
+          "running": { ".validate": "newData.isBoolean()" },
+          "speed": { ".validate": "newData.isNumber() && newData.val() >= 50 && newData.val() <= 5000" }
+        },
+        "status": {
+          "online": { ".validate": "newData.isBoolean()" },
+          "wifiRSSI": { ".validate": "newData.isNumber()" }
+        }
+      }
+    },
+    "logs": {
+      ".read": true,
+      ".write": true,
+      "$logId": {
+        ".validate": "newData.hasChildren(['type', 'source', 'message'])",
+        "type": { ".validate": "newData.isString()" },
+        "source": { ".validate": "newData.isString()" },
+        "message": { ".validate": "newData.isString()" },
+        "timestamp": { ".validate": "newData.isNumber()" }
+      }
+    },
+    "testing": {
+      ".read": true,
+      ".write": true
+    }
+  }
+}

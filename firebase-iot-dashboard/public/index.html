@@ -1,0 +1,1038 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Dashboard IoT berbasis Firebase Realtime Database untuk monitoring sensor DHT dan kontrol relay ESP32">
+    <title>Dashboard IoT | Firebase × ESP32</title>
+    
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- Material Icons -->
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
+    
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    
+    <!-- Firebase SDK (Modular) -->
+    <script type="module">
+        import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
+        import { getDatabase, ref, set, push, get, onValue, update, serverTimestamp, off } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js';
+        import { getAuth, signInAnonymously, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
+        
+        // Ekspos ke window untuk digunakan modul lain
+        window.firebaseModules = { initializeApp, getDatabase, ref, set, push, get, onValue, update, serverTimestamp, off, getAuth, signInAnonymously, onAuthStateChanged };
+    </script>
+    
+    <!-- CSS -->
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <!-- ==================== SIDEBAR ==================== -->
+    <aside class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <div class="sidebar-logo">
+                <span class="material-icons-round">developer_board</span>
+                <span class="sidebar-title">IoT Panel</span>
+            </div>
+            <button class="sidebar-toggle" id="sidebarClose" aria-label="Tutup sidebar">
+                <span class="material-icons-round">close</span>
+            </button>
+        </div>
+        
+        <nav class="sidebar-nav">
+            <a href="#" class="nav-item active" data-page="dashboard">
+                <span class="material-icons-round">dashboard</span>
+                <span class="nav-label">Dashboard</span>
+            </a>
+            <a href="#" class="nav-item" data-page="relay">
+                <span class="material-icons-round">power</span>
+                <span class="nav-label">Kontrol Relay</span>
+            </a>
+            <a href="#" class="nav-item" data-page="voice">
+                <span class="material-icons-round">mic</span>
+                <span class="nav-label">Perintah Suara</span>
+            </a>
+            <a href="#" class="nav-item" data-page="chart">
+                <span class="material-icons-round">show_chart</span>
+                <span class="nav-label">Grafik Sensor</span>
+            </a>
+            <a href="#" class="nav-item" data-page="testing">
+                <span class="material-icons-round">science</span>
+                <span class="nav-label">Pengujian Sistem</span>
+            </a>
+            <a href="#" class="nav-item" data-page="logs">
+                <span class="material-icons-round">article</span>
+                <span class="nav-label">Log Aktivitas</span>
+            </a>
+            <a href="#" class="nav-item" data-page="settings">
+                <span class="material-icons-round">settings</span>
+                <span class="nav-label">Pengaturan</span>
+            </a>
+        </nav>
+        
+        <div class="sidebar-footer">
+            <div class="device-status" id="sidebarDeviceStatus">
+                <span class="status-dot offline"></span>
+                <span class="status-text">ESP32 Offline</span>
+            </div>
+        </div>
+    </aside>
+    
+    <!-- ==================== AUTH LOADING OVERLAY ==================== -->
+    <div class="auth-overlay" id="authOverlay">
+        <div class="auth-card">
+            <div class="auth-spinner"></div>
+            <h2>Menghubungkan ke Firebase</h2>
+            <p id="authStatusText">Mengautentikasi...</p>
+            <div class="auth-progress">
+                <div class="auth-progress-bar" id="authProgressBar"></div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- ==================== OVERLAY ==================== -->
+    <div class="sidebar-overlay" id="sidebarOverlay"></div>
+    
+    <!-- ==================== MAIN CONTENT ==================== -->
+    <main class="main-content">
+        <!-- TOPBAR -->
+        <header class="topbar">
+            <div class="topbar-left">
+                <button class="sidebar-toggle" id="sidebarOpen" aria-label="Buka sidebar">
+                    <span class="material-icons-round">menu</span>
+                </button>
+                <h1 class="topbar-title" id="pageTitle">Dashboard</h1>
+            </div>
+            <div class="topbar-right">
+                <div class="connection-status" id="connectionStatus">
+                    <span class="status-dot offline"></span>
+                    <span class="status-label">Offline</span>
+                </div>
+                <button class="theme-toggle" id="themeToggle" aria-label="Ganti tema">
+                    <span class="material-icons-round">dark_mode</span>
+                </button>
+            </div>
+        </header>
+        
+        <!-- ==================== PAGE: DASHBOARD ==================== -->
+        <section class="page active" id="page-dashboard">
+            <!-- Status Cards Row -->
+            <div class="stats-row">
+                <div class="stat-card temperature-card" id="tempCard">
+                    <div class="stat-icon">
+                        <span class="material-icons-round">thermostat</span>
+                    </div>
+                    <div class="stat-info">
+                        <span class="stat-label">Suhu</span>
+                        <span class="stat-value" id="dashTemp">--</span>
+                        <span class="stat-unit">°C</span>
+                    </div>
+                    <div class="stat-indicator" id="tempIndicator">
+                        <span class="material-icons-round">sentiment_satisfied</span>
+                    </div>
+                </div>
+                
+                <div class="stat-card humidity-card" id="humCard">
+                    <div class="stat-icon">
+                        <span class="material-icons-round">water_drop</span>
+                    </div>
+                    <div class="stat-info">
+                        <span class="stat-label">Kelembapan</span>
+                        <span class="stat-value" id="dashHum">--</span>
+                        <span class="stat-unit">%</span>
+                    </div>
+                    <div class="stat-indicator" id="humIndicator">
+                        <span class="material-icons-round">sentiment_satisfied</span>
+                    </div>
+                </div>
+                
+                <div class="stat-card status-card">
+                    <div class="stat-icon">
+                        <span class="material-icons-round">router</span>
+                    </div>
+                    <div class="stat-info">
+                        <span class="stat-label">ESP32</span>
+                        <span class="stat-value" id="dashESPStatus">Offline</span>
+                    </div>
+                    <div class="stat-meta">
+                        <span class="material-icons-round">wifi</span>
+                        <span id="dashRSSI">-- dBm</span>
+                    </div>
+                </div>
+                
+                <div class="stat-card mode-card">
+                    <div class="stat-icon">
+                        <span class="material-icons-round">auto_fix_high</span>
+                    </div>
+                    <div class="stat-info">
+                        <span class="stat-label">Mode</span>
+                        <span class="stat-value" id="dashMode">Normal</span>
+                    </div>
+                    <div class="stat-meta">
+                        <span id="dashModeStatus">Idle</span>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Relay Quick Status -->
+            <div class="section-card">
+                <div class="section-header">
+                    <h2><span class="material-icons-round">power</span> Status Relay</h2>
+                    <span class="update-time" id="dashLastUpdate">Terakhir: --</span>
+                </div>
+                <div class="relay-grid-mini">
+                    <div class="relay-mini" id="dashRelay1">
+                        <div class="relay-mini-indicator off"></div>
+                        <span class="relay-mini-label">Relay 1</span>
+                        <span class="relay-mini-status">OFF</span>
+                    </div>
+                    <div class="relay-mini" id="dashRelay2">
+                        <div class="relay-mini-indicator off"></div>
+                        <span class="relay-mini-label">Relay 2</span>
+                        <span class="relay-mini-status">OFF</span>
+                    </div>
+                    <div class="relay-mini" id="dashRelay3">
+                        <div class="relay-mini-indicator off"></div>
+                        <span class="relay-mini-label">Relay 3</span>
+                        <span class="relay-mini-status">OFF</span>
+                    </div>
+                    <div class="relay-mini" id="dashRelay4">
+                        <div class="relay-mini-indicator off"></div>
+                        <span class="relay-mini-label">Relay 4</span>
+                        <span class="relay-mini-status">OFF</span>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Charts Row -->
+            <div class="charts-row">
+                <div class="section-card chart-card">
+                    <div class="section-header">
+                        <h2><span class="material-icons-round">thermostat</span> Grafik Suhu</h2>
+                    </div>
+                    <div class="chart-container">
+                        <canvas id="dashTempChart"></canvas>
+                    </div>
+                </div>
+                <div class="section-card chart-card">
+                    <div class="section-header">
+                        <h2><span class="material-icons-round">water_drop</span> Grafik Kelembapan</h2>
+                    </div>
+                    <div class="chart-container">
+                        <canvas id="dashHumChart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </section>
+        
+        <!-- ==================== PAGE: KONTROL RELAY ==================== -->
+        <section class="page" id="page-relay">
+            <!-- Relay Cards -->
+            <div class="relay-grid">
+                <div class="relay-card" id="relayCard1">
+                    <div class="relay-header">
+                        <div class="relay-bulb off" id="relayBulb1">
+                            <span class="material-icons-round">lightbulb</span>
+                        </div>
+                        <h3>Relay 1</h3>
+                        <span class="relay-pin">GPIO 14</span>
+                    </div>
+                    <div class="relay-body">
+                        <div class="relay-status-text" id="relayStatus1">OFF</div>
+                        <label class="switch">
+                            <input type="checkbox" id="relaySwitch1" data-relay="1">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                    <div class="relay-footer">
+                        <div class="relay-response" id="relayResponse1">
+                            <span class="material-icons-round">timer</span>
+                            <span>Response: --</span>
+                        </div>
+                        <div class="relay-ack" id="relayAck1">
+                            <span class="material-icons-round">check_circle</span>
+                            <span>--</span>
+                        </div>
+                    </div>
+                    <div class="relay-loading" id="relayLoading1">
+                        <div class="spinner"></div>
+                        <span>Mengirim...</span>
+                    </div>
+                </div>
+                
+                <div class="relay-card" id="relayCard2">
+                    <div class="relay-header">
+                        <div class="relay-bulb off" id="relayBulb2">
+                            <span class="material-icons-round">lightbulb</span>
+                        </div>
+                        <h3>Relay 2</h3>
+                        <span class="relay-pin">GPIO 27</span>
+                    </div>
+                    <div class="relay-body">
+                        <div class="relay-status-text" id="relayStatus2">OFF</div>
+                        <label class="switch">
+                            <input type="checkbox" id="relaySwitch2" data-relay="2">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                    <div class="relay-footer">
+                        <div class="relay-response" id="relayResponse2">
+                            <span class="material-icons-round">timer</span>
+                            <span>Response: --</span>
+                        </div>
+                        <div class="relay-ack" id="relayAck2">
+                            <span class="material-icons-round">check_circle</span>
+                            <span>--</span>
+                        </div>
+                    </div>
+                    <div class="relay-loading" id="relayLoading2">
+                        <div class="spinner"></div>
+                        <span>Mengirim...</span>
+                    </div>
+                </div>
+                
+                <div class="relay-card" id="relayCard3">
+                    <div class="relay-header">
+                        <div class="relay-bulb off" id="relayBulb3">
+                            <span class="material-icons-round">lightbulb</span>
+                        </div>
+                        <h3>Relay 3</h3>
+                        <span class="relay-pin">GPIO 26</span>
+                    </div>
+                    <div class="relay-body">
+                        <div class="relay-status-text" id="relayStatus3">OFF</div>
+                        <label class="switch">
+                            <input type="checkbox" id="relaySwitch3" data-relay="3">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                    <div class="relay-footer">
+                        <div class="relay-response" id="relayResponse3">
+                            <span class="material-icons-round">timer</span>
+                            <span>Response: --</span>
+                        </div>
+                        <div class="relay-ack" id="relayAck3">
+                            <span class="material-icons-round">check_circle</span>
+                            <span>--</span>
+                        </div>
+                    </div>
+                    <div class="relay-loading" id="relayLoading3">
+                        <div class="spinner"></div>
+                        <span>Mengirim...</span>
+                    </div>
+                </div>
+                
+                <div class="relay-card" id="relayCard4">
+                    <div class="relay-header">
+                        <div class="relay-bulb off" id="relayBulb4">
+                            <span class="material-icons-round">lightbulb</span>
+                        </div>
+                        <h3>Relay 4</h3>
+                        <span class="relay-pin">GPIO 25</span>
+                    </div>
+                    <div class="relay-body">
+                        <div class="relay-status-text" id="relayStatus4">OFF</div>
+                        <label class="switch">
+                            <input type="checkbox" id="relaySwitch4" data-relay="4">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                    <div class="relay-footer">
+                        <div class="relay-response" id="relayResponse4">
+                            <span class="material-icons-round">timer</span>
+                            <span>Response: --</span>
+                        </div>
+                        <div class="relay-ack" id="relayAck4">
+                            <span class="material-icons-round">check_circle</span>
+                            <span>--</span>
+                        </div>
+                    </div>
+                    <div class="relay-loading" id="relayLoading4">
+                        <div class="spinner"></div>
+                        <span>Mengirim...</span>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Animation Control -->
+            <div class="section-card">
+                <div class="section-header">
+                    <h2><span class="material-icons-round">auto_awesome</span> Kontrol Animasi</h2>
+                </div>
+                <div class="animation-controls">
+                    <div class="animation-info">
+                        <div class="animation-mode-display">
+                            <span class="material-icons-round">play_circle</span>
+                            <div>
+                                <strong>Mode Aktif:</strong>
+                                <span id="currentMode">Normal</span>
+                            </div>
+                        </div>
+                        <div class="animation-status-display">
+                            <span class="material-icons-round">info</span>
+                            <div>
+                                <strong>Status:</strong>
+                                <span id="animationStatus">Berhenti</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="animation-speed">
+                        <label for="animSpeed">Kecepatan Animasi:</label>
+                        <input type="range" id="animSpeed" min="100" max="2000" value="500" step="100">
+                        <span id="animSpeedValue">500 ms</span>
+                    </div>
+                    <div class="animation-buttons">
+                        <button class="btn btn-primary" id="btnAnimKiriKanan">
+                            <span class="material-icons-round">trending_flat</span>
+                            Variasi 1 — Kiri ke Kanan
+                        </button>
+                        <button class="btn btn-warning" id="btnAnimStrobo">
+                            <span class="material-icons-round">flash_on</span>
+                            Variasi 2 — Strobo
+                        </button>
+                        <button class="btn btn-danger" id="btnAnimStop">
+                            <span class="material-icons-round">stop</span>
+                            Hentikan Animasi
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+        
+        <!-- ==================== PAGE: PERINTAH SUARA ==================== -->
+        <section class="page" id="page-voice">
+            <div class="voice-container">
+                <div class="section-card voice-main">
+                    <div class="voice-mic-area">
+                        <button class="voice-btn" id="voiceBtn">
+                            <span class="material-icons-round">mic</span>
+                        </button>
+                        <div class="voice-status" id="voiceStatus">Tekan untuk mulai mendengarkan</div>
+                        <div class="voice-wave" id="voiceWave">
+                            <span></span><span></span><span></span><span></span><span></span>
+                        </div>
+                    </div>
+                    <div class="voice-result">
+                        <div class="voice-transcript-label">Hasil Transkripsi:</div>
+                        <div class="voice-transcript" id="voiceTranscript">--</div>
+                        <div class="voice-command-label">Perintah Dikenali:</div>
+                        <div class="voice-command" id="voiceCommand">--</div>
+                    </div>
+                    <div class="voice-unsupported" id="voiceUnsupported" style="display:none;">
+                        <span class="material-icons-round">error</span>
+                        <p>Browser Anda tidak mendukung Web Speech API. Gunakan Google Chrome versi terbaru.</p>
+                    </div>
+                </div>
+                
+                <div class="section-card">
+                    <div class="section-header">
+                        <h2><span class="material-icons-round">help</span> Daftar Perintah Suara</h2>
+                    </div>
+                    <div class="voice-commands-list">
+                        <div class="voice-cmd-group">
+                            <h4>Kontrol Relay</h4>
+                            <ul>
+                                <li><code>Nyalakan lampu satu</code></li>
+                                <li><code>Matikan lampu satu</code></li>
+                                <li><code>Nyalakan lampu dua</code></li>
+                                <li><code>Matikan lampu dua</code></li>
+                                <li><code>Nyalakan lampu tiga</code></li>
+                                <li><code>Matikan lampu tiga</code></li>
+                                <li><code>Nyalakan lampu empat</code></li>
+                                <li><code>Matikan lampu empat</code></li>
+                                <li><code>Nyalakan semua lampu</code></li>
+                                <li><code>Matikan semua lampu</code></li>
+                            </ul>
+                        </div>
+                        <div class="voice-cmd-group">
+                            <h4>Kontrol Animasi</h4>
+                            <ul>
+                                <li><code>Jalankan variasi satu</code></li>
+                                <li><code>Jalankan variasi dua</code></li>
+                                <li><code>Hentikan animasi</code></li>
+                            </ul>
+                        </div>
+                        <div class="voice-cmd-group">
+                            <h4>Informasi Sensor</h4>
+                            <ul>
+                                <li><code>Tampilkan suhu</code></li>
+                                <li><code>Tampilkan kelembapan</code></li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="section-card">
+                    <div class="section-header">
+                        <h2><span class="material-icons-round">history</span> Riwayat Perintah Suara</h2>
+                        <button class="btn btn-sm" id="clearVoiceHistory">Bersihkan</button>
+                    </div>
+                    <div class="voice-history" id="voiceHistory">
+                        <div class="empty-state">
+                            <span class="material-icons-round">mic_off</span>
+                            <p>Belum ada perintah suara</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+        
+        <!-- ==================== PAGE: GRAFIK SENSOR ==================== -->
+        <section class="page" id="page-chart">
+            <div class="chart-stats">
+                <div class="chart-stat-item">
+                    <span class="chart-stat-label">Suhu Min</span>
+                    <span class="chart-stat-value" id="chartTempMin">--°C</span>
+                </div>
+                <div class="chart-stat-item">
+                    <span class="chart-stat-label">Suhu Max</span>
+                    <span class="chart-stat-value" id="chartTempMax">--°C</span>
+                </div>
+                <div class="chart-stat-item">
+                    <span class="chart-stat-label">Suhu Rata-rata</span>
+                    <span class="chart-stat-value" id="chartTempAvg">--°C</span>
+                </div>
+                <div class="chart-stat-item">
+                    <span class="chart-stat-label">Kelembapan Min</span>
+                    <span class="chart-stat-value" id="chartHumMin">--%</span>
+                </div>
+                <div class="chart-stat-item">
+                    <span class="chart-stat-label">Kelembapan Max</span>
+                    <span class="chart-stat-value" id="chartHumMax">--%</span>
+                </div>
+                <div class="chart-stat-item">
+                    <span class="chart-stat-label">Kelembapan Rata-rata</span>
+                    <span class="chart-stat-value" id="chartHumAvg">--%</span>
+                </div>
+            </div>
+            
+            <div class="section-card">
+                <div class="section-header">
+                    <h2><span class="material-icons-round">thermostat</span> Grafik Suhu Realtime</h2>
+                    <button class="btn btn-sm" id="resetTempChart">
+                        <span class="material-icons-round">refresh</span> Reset
+                    </button>
+                </div>
+                <div class="chart-container-lg">
+                    <canvas id="tempChart"></canvas>
+                </div>
+            </div>
+            
+            <div class="section-card">
+                <div class="section-header">
+                    <h2><span class="material-icons-round">water_drop</span> Grafik Kelembapan Realtime</h2>
+                    <button class="btn btn-sm" id="resetHumChart">
+                        <span class="material-icons-round">refresh</span> Reset
+                    </button>
+                </div>
+                <div class="chart-container-lg">
+                    <canvas id="humChart"></canvas>
+                </div>
+            </div>
+        </section>
+        
+        <!-- ==================== PAGE: PENGUJIAN SISTEM ==================== -->
+        <section class="page" id="page-testing">
+            <!-- Tab Navigation -->
+            <div class="testing-tabs">
+                <button class="tab-btn active" data-tab="responseTime">Response Time</button>
+                <button class="tab-btn" data-tab="sensorAccuracy">Akurasi Sensor</button>
+                <button class="tab-btn" data-tab="stability">Stabilitas</button>
+                <button class="tab-btn" data-tab="internet">Kondisi Internet</button>
+            </div>
+            
+            <!-- Tab: Response Time -->
+            <div class="tab-content active" id="tab-responseTime">
+                <div class="section-card">
+                    <div class="section-header">
+                        <h2><span class="material-icons-round">speed</span> Pengujian Response Time</h2>
+                    </div>
+                    <div class="test-config">
+                        <div class="form-group">
+                            <label for="testRelay">Pilih Relay:</label>
+                            <select id="testRelay">
+                                <option value="relay1">Relay 1</option>
+                                <option value="relay2">Relay 2</option>
+                                <option value="relay3">Relay 3</option>
+                                <option value="relay4">Relay 4</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="testCommand">Perintah:</label>
+                            <select id="testCommand">
+                                <option value="toggle">Toggle (ON/OFF bergantian)</option>
+                                <option value="true">Nyalakan (ON)</option>
+                                <option value="false">Matikan (OFF)</option>
+                            </select>
+                        </div>
+                        <div class="test-buttons">
+                            <button class="btn btn-primary" id="btnTestSingle">
+                                <span class="material-icons-round">play_arrow</span> 1 Percobaan
+                            </button>
+                            <button class="btn btn-primary" id="btnTestFive">
+                                <span class="material-icons-round">replay_5</span> 5 Percobaan
+                            </button>
+                            <button class="btn btn-secondary" id="btnTestClear">
+                                <span class="material-icons-round">delete</span> Bersihkan
+                            </button>
+                            <button class="btn btn-secondary" id="btnTestExport">
+                                <span class="material-icons-round">download</span> Ekspor CSV
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <!-- Response Time Results -->
+                    <div class="test-summary" id="rtSummary" style="display:none;">
+                        <div class="summary-item">
+                            <span class="summary-label">Rata-rata</span>
+                            <span class="summary-value" id="rtAvg">--</span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">Tercepat</span>
+                            <span class="summary-value" id="rtMin">--</span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">Terlama</span>
+                            <span class="summary-value" id="rtMax">--</span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">Berhasil</span>
+                            <span class="summary-value" id="rtSuccess">0</span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">Gagal</span>
+                            <span class="summary-value" id="rtFail">0</span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">Keberhasilan</span>
+                            <span class="summary-value" id="rtPercent">0%</span>
+                        </div>
+                    </div>
+                    
+                    <div class="table-container">
+                        <table class="data-table" id="rtTable">
+                            <thead>
+                                <tr>
+                                    <th>No</th>
+                                    <th>Relay</th>
+                                    <th>Perintah</th>
+                                    <th>Command ID</th>
+                                    <th>Waktu Kirim</th>
+                                    <th>Waktu ACK</th>
+                                    <th>Response Time</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="rtTableBody">
+                                <tr class="empty-row">
+                                    <td colspan="8">
+                                        <div class="empty-state-inline">
+                                            <span class="material-icons-round">hourglass_empty</span>
+                                            <span>Belum ada pengujian</span>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    
+                    <div class="chart-container-lg" style="margin-top: 1rem;">
+                        <canvas id="rtChart"></canvas>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Tab: Sensor Accuracy -->
+            <div class="tab-content" id="tab-sensorAccuracy">
+                <div class="section-card">
+                    <div class="section-header">
+                        <h2><span class="material-icons-round">thermostat_auto</span> Pengujian Akurasi Sensor</h2>
+                    </div>
+                    <p class="info-text">
+                        <span class="material-icons-round">info</span>
+                        Data harus diisi berdasarkan hasil pengukuran nyata menggunakan alat ukur referensi (termometer/higrometer standar).
+                    </p>
+                    <div class="accuracy-form">
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="accTempSensor">Suhu Sensor (°C):</label>
+                                <input type="number" id="accTempSensor" step="0.1" placeholder="Dari sensor DHT">
+                            </div>
+                            <div class="form-group">
+                                <label for="accTempRef">Suhu Referensi (°C):</label>
+                                <input type="number" id="accTempRef" step="0.1" placeholder="Dari alat ukur referensi">
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="accHumSensor">Kelembapan Sensor (%):</label>
+                                <input type="number" id="accHumSensor" step="0.1" placeholder="Dari sensor DHT">
+                            </div>
+                            <div class="form-group">
+                                <label for="accHumRef">Kelembapan Referensi (%):</label>
+                                <input type="number" id="accHumRef" step="0.1" placeholder="Dari alat ukur referensi">
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="accNote">Catatan:</label>
+                                <input type="text" id="accNote" placeholder="Catatan tambahan (opsional)">
+                            </div>
+                        </div>
+                        <div class="test-buttons">
+                            <button class="btn btn-primary" id="btnAccAdd">
+                                <span class="material-icons-round">add</span> Tambah Data
+                            </button>
+                            <button class="btn btn-primary" id="btnAccAutoFill">
+                                <span class="material-icons-round">sensors</span> Ambil dari Sensor
+                            </button>
+                            <button class="btn btn-secondary" id="btnAccClear">
+                                <span class="material-icons-round">delete</span> Bersihkan
+                            </button>
+                            <button class="btn btn-secondary" id="btnAccExport">
+                                <span class="material-icons-round">download</span> Ekspor CSV
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div class="test-summary" id="accSummary" style="display:none;">
+                        <div class="summary-item">
+                            <span class="summary-label">Rata-rata Error Suhu</span>
+                            <span class="summary-value" id="accTempErrAvg">--%</span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">Rata-rata Error Kelembapan</span>
+                            <span class="summary-value" id="accHumErrAvg">--%</span>
+                        </div>
+                    </div>
+                    
+                    <h3 style="margin-top:1.5rem;">Tabel Suhu</h3>
+                    <div class="table-container">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>No</th>
+                                    <th>Suhu Sensor (°C)</th>
+                                    <th>Suhu Referensi (°C)</th>
+                                    <th>Selisih (°C)</th>
+                                    <th>Error (%)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="accTempTable">
+                                <tr class="empty-row">
+                                    <td colspan="5"><div class="empty-state-inline"><span class="material-icons-round">hourglass_empty</span><span>Belum ada data</span></div></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    
+                    <h3 style="margin-top:1.5rem;">Tabel Kelembapan</h3>
+                    <div class="table-container">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>No</th>
+                                    <th>Kelembapan Sensor (%)</th>
+                                    <th>Kelembapan Referensi (%)</th>
+                                    <th>Selisih (%)</th>
+                                    <th>Error (%)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="accHumTable">
+                                <tr class="empty-row">
+                                    <td colspan="5"><div class="empty-state-inline"><span class="material-icons-round">hourglass_empty</span><span>Belum ada data</span></div></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Tab: Stability -->
+            <div class="tab-content" id="tab-stability">
+                <div class="section-card">
+                    <div class="section-header">
+                        <h2><span class="material-icons-round">monitor_heart</span> Pengujian Stabilitas</h2>
+                    </div>
+                    <p class="info-text">
+                        <span class="material-icons-round">info</span>
+                        Pengujian stabilitas berjalan minimal 20 menit dan mencatat kondisi sistem setiap 1 menit.
+                    </p>
+                    <div class="stability-controls">
+                        <div class="stability-timer">
+                            <span class="material-icons-round">timer</span>
+                            <span class="timer-display" id="stabilityTimer">00:00</span>
+                        </div>
+                        <div class="stability-target">
+                            <label for="stabilityDuration">Durasi (menit):</label>
+                            <input type="number" id="stabilityDuration" value="20" min="5" max="120">
+                        </div>
+                        <div class="test-buttons">
+                            <button class="btn btn-primary" id="btnStabilityStart">
+                                <span class="material-icons-round">play_arrow</span> Mulai
+                            </button>
+                            <button class="btn btn-danger" id="btnStabilityStop" disabled>
+                                <span class="material-icons-round">stop</span> Berhenti
+                            </button>
+                            <button class="btn btn-secondary" id="btnStabilityClear">
+                                <span class="material-icons-round">delete</span> Bersihkan
+                            </button>
+                            <button class="btn btn-secondary" id="btnStabilityExport">
+                                <span class="material-icons-round">download</span> Ekspor CSV
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div class="test-summary" id="stabSummary" style="display:none;">
+                        <div class="summary-item">
+                            <span class="summary-label">Reliability</span>
+                            <span class="summary-value" id="stabReliability">--%</span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">Availability</span>
+                            <span class="summary-value" id="stabAvailability">--%</span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">Total Disconnect</span>
+                            <span class="summary-value" id="stabDisconnects">0</span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">Total Perintah</span>
+                            <span class="summary-value" id="stabTotalCmd">0</span>
+                        </div>
+                    </div>
+                    
+                    <div class="table-container">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Menit</th>
+                                    <th>ESP32</th>
+                                    <th>Firebase</th>
+                                    <th>Suhu</th>
+                                    <th>Kelembapan</th>
+                                    <th>RSSI</th>
+                                    <th>Disconnect</th>
+                                    <th>Relay OK</th>
+                                    <th>Relay Gagal</th>
+                                </tr>
+                            </thead>
+                            <tbody id="stabTableBody">
+                                <tr class="empty-row">
+                                    <td colspan="9"><div class="empty-state-inline"><span class="material-icons-round">hourglass_empty</span><span>Belum ada data</span></div></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    
+                    <div class="chart-container-lg" style="margin-top: 1rem;">
+                        <canvas id="stabilityChart"></canvas>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Tab: Internet Condition -->
+            <div class="tab-content" id="tab-internet">
+                <div class="section-card">
+                    <div class="section-header">
+                        <h2><span class="material-icons-round">wifi</span> Pengujian Kondisi Internet</h2>
+                    </div>
+                    <p class="info-text">
+                        <span class="material-icons-round">warning</span>
+                        Kondisi internet harus diubah secara nyata (misal: pembatasan bandwidth, hotspot lambat, atau mematikan koneksi sementara). Jangan membuat simulasi palsu.
+                    </p>
+                    
+                    <div class="internet-forms">
+                        <!-- Stabil -->
+                        <div class="internet-condition-card">
+                            <h3><span class="material-icons-round">wifi</span> Kondisi 1: Internet Stabil</h3>
+                            <div class="form-row">
+                                <div class="form-group"><label>Response Time Relay (ms):</label><input type="number" class="inet-input" data-condition="stabil" data-field="responseTime"></div>
+                                <div class="form-group"><label>Status Pengiriman Sensor:</label><select class="inet-input" data-condition="stabil" data-field="sensorStatus"><option value="Berhasil">Berhasil</option><option value="Gagal">Gagal</option><option value="Terlambat">Terlambat</option></select></div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group"><label>Jumlah Disconnect:</label><input type="number" class="inet-input" data-condition="stabil" data-field="disconnects" value="0"></div>
+                                <div class="form-group"><label>Lama Reconnect (detik):</label><input type="number" class="inet-input" data-condition="stabil" data-field="reconnectTime" value="0"></div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group"><label>Status Recovery:</label><select class="inet-input" data-condition="stabil" data-field="recovery"><option value="Tidak perlu">Tidak perlu</option><option value="Berhasil">Berhasil</option><option value="Gagal">Gagal</option></select></div>
+                                <div class="form-group"><label>Catatan:</label><input type="text" class="inet-input" data-condition="stabil" data-field="note" placeholder="Catatan penguji"></div>
+                            </div>
+                        </div>
+                        
+                        <!-- Lambat -->
+                        <div class="internet-condition-card">
+                            <h3><span class="material-icons-round">wifi_2_bar</span> Kondisi 2: Internet Lambat</h3>
+                            <div class="form-row">
+                                <div class="form-group"><label>Response Time Relay (ms):</label><input type="number" class="inet-input" data-condition="lambat" data-field="responseTime"></div>
+                                <div class="form-group"><label>Status Pengiriman Sensor:</label><select class="inet-input" data-condition="lambat" data-field="sensorStatus"><option value="Berhasil">Berhasil</option><option value="Gagal">Gagal</option><option value="Terlambat">Terlambat</option></select></div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group"><label>Jumlah Disconnect:</label><input type="number" class="inet-input" data-condition="lambat" data-field="disconnects" value="0"></div>
+                                <div class="form-group"><label>Lama Reconnect (detik):</label><input type="number" class="inet-input" data-condition="lambat" data-field="reconnectTime" value="0"></div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group"><label>Status Recovery:</label><select class="inet-input" data-condition="lambat" data-field="recovery"><option value="Tidak perlu">Tidak perlu</option><option value="Berhasil">Berhasil</option><option value="Gagal">Gagal</option></select></div>
+                                <div class="form-group"><label>Catatan:</label><input type="text" class="inet-input" data-condition="lambat" data-field="note" placeholder="Catatan penguji"></div>
+                            </div>
+                        </div>
+                        
+                        <!-- Terputus -->
+                        <div class="internet-condition-card">
+                            <h3><span class="material-icons-round">wifi_off</span> Kondisi 3: Internet Terputus</h3>
+                            <div class="form-row">
+                                <div class="form-group"><label>Response Time Relay (ms):</label><input type="number" class="inet-input" data-condition="terputus" data-field="responseTime"></div>
+                                <div class="form-group"><label>Status Pengiriman Sensor:</label><select class="inet-input" data-condition="terputus" data-field="sensorStatus"><option value="Berhasil">Berhasil</option><option value="Gagal">Gagal</option><option value="Terlambat">Terlambat</option></select></div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group"><label>Jumlah Disconnect:</label><input type="number" class="inet-input" data-condition="terputus" data-field="disconnects" value="0"></div>
+                                <div class="form-group"><label>Lama Reconnect (detik):</label><input type="number" class="inet-input" data-condition="terputus" data-field="reconnectTime" value="0"></div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group"><label>Status Recovery:</label><select class="inet-input" data-condition="terputus" data-field="recovery"><option value="Tidak perlu">Tidak perlu</option><option value="Berhasil">Berhasil</option><option value="Gagal">Gagal</option></select></div>
+                                <div class="form-group"><label>Catatan:</label><input type="text" class="inet-input" data-condition="terputus" data-field="note" placeholder="Catatan penguji"></div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="test-buttons" style="margin-top:1rem;">
+                        <button class="btn btn-primary" id="btnInetSave">
+                            <span class="material-icons-round">save</span> Simpan ke Firebase
+                        </button>
+                        <button class="btn btn-secondary" id="btnInetExport">
+                            <span class="material-icons-round">download</span> Ekspor CSV
+                        </button>
+                    </div>
+                    
+                    <div class="table-container" style="margin-top:1rem;">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Kondisi Internet</th>
+                                    <th>Response Time</th>
+                                    <th>Pengiriman Sensor</th>
+                                    <th>Disconnect</th>
+                                    <th>Waktu Recovery</th>
+                                    <th>Keterangan</th>
+                                </tr>
+                            </thead>
+                            <tbody id="inetTableBody">
+                                <tr class="empty-row">
+                                    <td colspan="6"><div class="empty-state-inline"><span class="material-icons-round">hourglass_empty</span><span>Belum ada data</span></div></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </section>
+        
+        <!-- ==================== PAGE: LOG AKTIVITAS ==================== -->
+        <section class="page" id="page-logs">
+            <div class="section-card">
+                <div class="section-header">
+                    <h2><span class="material-icons-round">article</span> Log Aktivitas Sistem</h2>
+                    <div class="log-filters">
+                        <select id="logFilter">
+                            <option value="ALL">Semua</option>
+                            <option value="INFO">INFO</option>
+                            <option value="SUCCESS">SUCCESS</option>
+                            <option value="WARNING">WARNING</option>
+                            <option value="ERROR">ERROR</option>
+                        </select>
+                        <button class="btn btn-sm" id="btnRefreshLogs">
+                            <span class="material-icons-round">refresh</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="log-container" id="logContainer">
+                    <div class="empty-state">
+                        <span class="material-icons-round">article</span>
+                        <p>Belum ada log aktivitas</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+        
+        <!-- ==================== PAGE: PENGATURAN ==================== -->
+        <section class="page" id="page-settings">
+            <div class="section-card">
+                <div class="section-header">
+                    <h2><span class="material-icons-round">palette</span> Tampilan</h2>
+                </div>
+                <div class="settings-group">
+                    <div class="setting-item">
+                        <div class="setting-info">
+                            <strong>Mode Gelap</strong>
+                            <span>Aktifkan tampilan gelap untuk kenyamanan mata</span>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" id="settingDarkMode">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="section-card">
+                <div class="section-header">
+                    <h2><span class="material-icons-round">router</span> Perangkat</h2>
+                </div>
+                <div class="settings-group">
+                    <div class="setting-item">
+                        <div class="setting-info">
+                            <strong>Device ID</strong>
+                            <span>Identifikasi perangkat ESP32</span>
+                        </div>
+                        <code id="settingDeviceId">esp32_01</code>
+                    </div>
+                    <div class="setting-item">
+                        <div class="setting-info">
+                            <strong>Batas Offline (detik)</strong>
+                            <span>Waktu maksimal heartbeat sebelum dianggap offline</span>
+                        </div>
+                        <input type="number" id="settingOfflineTimeout" value="15" min="5" max="60" style="width:80px;">
+                    </div>
+                    <div class="setting-item">
+                        <div class="setting-info">
+                            <strong>Batas Timeout Command (detik)</strong>
+                            <span>Waktu maksimal menunggu acknowledgement</span>
+                        </div>
+                        <input type="number" id="settingCmdTimeout" value="10" min="3" max="30" style="width:80px;">
+                    </div>
+                </div>
+            </div>
+            
+            <div class="section-card">
+                <div class="section-header">
+                    <h2><span class="material-icons-round">info</span> Tentang</h2>
+                </div>
+                <div class="about-info">
+                    <p><strong>Analisa Kinerja Sistem IoT</strong></p>
+                    <p>Berbasis Firebase Realtime Database</p>
+                    <p>Menggunakan ESP32, Sensor DHT, dan Empat Relay</p>
+                    <hr>
+                    <p>Teknologi: ESP32 + Firebase RTDB + Web Dashboard</p>
+                    <p>Dikembangkan untuk keperluan analisis dan penelitian IoT</p>
+                </div>
+            </div>
+        </section>
+    </main>
+    
+    <!-- ==================== TOAST NOTIFICATION ==================== -->
+    <div class="toast-container" id="toastContainer"></div>
+    
+    <!-- ==================== SCRIPTS ==================== -->
+    <script src="js/firebase-config.js"></script>
+    <script src="js/firebase-service.js"></script>
+    <script src="js/chart-service.js"></script>
+    <script src="js/relay-control.js"></script>
+    <script src="js/voice-control.js"></script>
+    <script src="js/testing-service.js"></script>
+    <script src="js/dashboard.js"></script>
+</body>
+</html>
