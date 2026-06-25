@@ -3,7 +3,7 @@ node_modules/
 
 # Firebase
 .firebase/
-firebase-debug.log
+.firebaserc
 
 # Environment
 .env
@@ -26,3 +26,7 @@ npm-debug.log*
 # Build
 dist/
 build/
+
+.agents/
+
+.github/

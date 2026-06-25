@@ -1,23 +1,3 @@
-/*
- * ============================================================
- * Analisa Kinerja Sistem IoT Berbasis Firebase Realtime Database
- * Menggunakan ESP32, Sensor DHT, dan Empat Relay
- * ============================================================
- * 
- * File: firebase_iot_esp32.ino
- * Deskripsi: Source code utama ESP32 untuk membaca sensor DHT,
- *            mengontrol 4 relay, menjalankan animasi lampu,
- *            dan berkomunikasi dengan Firebase Realtime Database.
- * 
- * Library yang dibutuhkan:
- * 1. Firebase ESP Client by Mobizt
- * 2. DHT sensor library by Adafruit
- * 3. Adafruit Unified Sensor by Adafruit
- * 
- * Board: ESP32 Dev Module
- * ============================================================
- */
-
 // ==================== INCLUDE LIBRARY ====================
 #include <WiFi.h>
 #include <Firebase_ESP_Client.h>
@@ -31,13 +11,20 @@
 
 // ==================== KONFIGURASI WIFI ====================
 // Ganti dengan SSID dan password WiFi Anda
-#define WIFI_SSID     "ISI_WIFI_SSID"
-#define WIFI_PASSWORD "ISI_WIFI_PASSWORD"
+#define WIFI_SSID     ".id-za"
+#define WIFI_PASSWORD ".idzaaaaa"
 
 // ==================== KONFIGURASI FIREBASE ====================
 // Ganti dengan API Key dan Database URL dari Firebase Console
 #define API_KEY       "AIzaSyCwZD1gCPdEBgt6lzZqm89RsHV2I34jTms"
 #define DATABASE_URL  "https://gzaaa-4cd71-default-rtdb.asia-southeast1.firebasedatabase.app"
+
+// ==================== LOGIN FIREBASE ESP32 ====================
+// Buat dahulu akun ini pada Firebase Console:
+// Authentication -> Users -> Add user
+// Lalu aktifkan: Authentication -> Sign-in method -> Email/Password
+#define FIREBASE_USER_EMAIL    "esp32@gmail.com"
+#define FIREBASE_USER_PASSWORD "Abangaba11"
 
 // ==================== KONFIGURASI SENSOR DHT ====================
 #define DHT_PIN   4         // Pin data sensor DHT terhubung ke GPIO 4
@@ -304,22 +291,14 @@ void setupFirebase() {
   config.timeout.tokenGenerationBeginStep = 10 * 1000;
   config.timeout.tokenGenerationError = 10 * 1000;
   
-  // Memulai Firebase DULU sebelum signUp
+  // Login memakai akun Email/Password Firebase khusus ESP32.
+  // Jangan gunakan Firebase.signUp("", "") karena itu membuat user anonim.
+  auth.user.email = FIREBASE_USER_EMAIL;
+  auth.user.password = FIREBASE_USER_PASSWORD;
+
+  Serial.println("[Firebase] Login memakai email/password...");
   Firebase.begin(&config, &auth);
   Firebase.reconnectNetwork(true);
-  
-  // Sign up anonim (tanpa email/password)
-  // CATATAN: Pastikan Anonymous Authentication sudah diaktifkan
-  //          di Firebase Console -> Authentication -> Sign-in method
-  Serial.println("[Firebase] Mencoba sign up anonim...");
-  if (Firebase.signUp(&config, &auth, "", "")) {
-    Serial.println("[Firebase] Sign up anonim berhasil!");
-  } else {
-    Serial.print("[Firebase] Sign up gagal: ");
-    Serial.println(config.signer.signupError.message.c_str());
-    Serial.println("[Firebase] TIPS: Aktifkan 'Anonymous' di Firebase Console -> Authentication -> Sign-in method");
-    Serial.println("[Firebase] Atau gunakan Database Rules: {\"rules\":{\".read\":true,\".write\":true}}");
-  }
   
   // Mengatur ukuran buffer SSL untuk koneksi utama dan stream
   // Buffer lebih besar = lebih stabil tapi pakai lebih banyak RAM
